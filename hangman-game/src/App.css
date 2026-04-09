@@ -6,7 +6,7 @@
 }
 
 .screen-card {
-  width: min(500px, 100%);
+  width: min(560px, 100%);
   margin: 4rem auto;
   padding: 2rem;
   background: #fff;
@@ -16,7 +16,57 @@
 }
 
 .screen-card p {
-  margin: 0.5rem 0 1.2rem;
+  margin: 0.5rem 0 1rem;
+}
+
+.player-login-form {
+  display: grid;
+  gap: 0.75rem;
+  margin: 1.2rem 0;
+  text-align: left;
+}
+
+.player-label {
+  font-weight: 700;
+}
+
+.player-input {
+  width: 100%;
+  padding: 0.7rem 0.85rem;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  font-size: 1rem;
+  box-sizing: border-box;
+}
+
+.player-card {
+  margin: 1rem 0 1.25rem;
+  padding: 1rem;
+  border-radius: 12px;
+  border: 1px solid #dbeafe;
+  background: #eff6ff;
+  text-align: left;
+}
+
+.player-card h2 {
+  margin: 0 0 0.75rem;
+  font-size: 1rem;
+}
+
+.player-stats-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.5rem 1rem;
+}
+
+.helper-text {
+  color: #475569;
+}
+
+.error-text {
+  margin: 0.5rem 0 1rem;
+  color: #b91c1c;
+  font-weight: 600;
 }
 
 .game-layout {
@@ -61,7 +111,9 @@
   background: #fff;
 }
 
-.letter-button:disabled {
+.letter-button:disabled,
+.new-game-button:disabled,
+.secondary-button:disabled {
   opacity: 0.45;
   cursor: not-allowed;
 }
@@ -101,7 +153,8 @@
   color: #6b7280;
 }
 
-.new-game-button {
+.new-game-button,
+.secondary-button {
   margin-top: 0.5rem;
   padding: 0.6rem 1rem;
   border: 1px solid #444;
@@ -110,12 +163,25 @@
   color: #fff;
 }
 
+.secondary-button {
+  background: #2563eb;
+  border-color: #2563eb;
+}
+
 .new-game-button:hover {
   background: #374151;
 }
 
+.secondary-button:hover {
+  background: #1d4ed8;
+}
+
 @media (max-width: 840px) {
   .game-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .player-stats-grid {
     grid-template-columns: 1fr;
   }
 }

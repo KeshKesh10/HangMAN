@@ -1,0 +1,25 @@
+services:
+  app:
+    build: .
+    ports:
+      - '3001:3001'
+    environment:
+      PORT: 3001
+      AWS_REGION: us-east-1
+      DYNAMO_TABLE_NAME: HangmanPlayers
+      DYNAMO_ENDPOINT: http://dynamodb-local:8000
+      AUTO_CREATE_TABLE: 'true'
+      USE_DYNAMO: 'true'
+    depends_on:
+      - dynamodb-local
+
+  dynamodb-local:
+    image: amazon/dynamodb-local:latest
+    command: '-jar DynamoDBLocal.jar -sharedDb -dbPath /home/dynamodblocal/data'
+    ports:
+      - '8000:8000'
+    volumes:
+      - dynamodb-data:/home/dynamodblocal/data
+
+volumes:
+  dynamodb-data:
