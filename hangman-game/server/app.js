@@ -22,12 +22,45 @@ function getNameError(name) {
   return ''
 }
 
+function getPinError(pin) {
+  const cleanPin = String(pin ?? '').trim()
+
+  if (!cleanPin) {
+    return 'PIN is required.'
+  }
+
+  if (cleanPin.length < 4 || cleanPin.length > 32) {
+    return 'PIN must be between 4 and 32 characters.'
+  }
+
+  return ''
+}
+
 function getStatsError(wins, losses) {
   if (!Number.isInteger(wins) || wins < 0 || !Number.isInteger(losses) || losses < 0) {
     return 'Wins and losses must be non-negative integers.'
   }
 
   return ''
+}
+
+function getIdError(id) {
+  const cleanId = String(id ?? '').trim()
+
+  if (!cleanId) {
+    return 'Player id is required.'
+  }
+
+  return ''
+}
+
+function handleApiError(error, res, fallbackLogPrefix) {
+  if (error?.status) {
+    return res.status(error.status).json({ error: error.message })
+  }
+
+  console.error(fallbackLogPrefix, error)
+  return res.status(500).json({ error: 'Unable to complete that request right now.' })
 }
 
 export function createApp(store, options = {}) {
@@ -40,16 +73,60 @@ export function createApp(store, options = {}) {
     res.json({ ok: true })
   })
 
-  app.get('/api/players/:name', async (req, res) => {
+  app.post('/api/auth/signup', async (req, res) => {
     try {
-      const name = decodeURIComponent(req.params.name)
+      const name = req.body?.name
+      const pin = req.body?.pin
       const nameError = getNameError(name)
+      const pinError = getPinError(pin)
 
       if (nameError) {
         return res.status(400).json({ error: nameError })
       }
 
-      const player = await store.getPlayer(name)
+      if (pinError) {
+        return res.status(400).json({ error: pinError })
+      }
+
+      const player = await store.createPlayer(name, pin)
+      return res.status(201).json({ player })
+    } catch (error) {
+      return handleApiError(error, res, 'POST signup error:')
+    }
+  })
+
+  app.post('/api/auth/login', async (req, res) => {
+    try {
+      const name = req.body?.name
+      const pin = req.body?.pin
+      const nameError = getNameError(name)
+      const pinError = getPinError(pin)
+
+      if (nameError) {
+        return res.status(400).json({ error: nameError })
+      }
+
+      if (pinError) {
+        return res.status(400).json({ error: pinError })
+      }
+
+      const player = await store.authenticatePlayer(name, pin)
+      return res.json({ player })
+    } catch (error) {
+      return handleApiError(error, res, 'POST login error:')
+    }
+  })
+
+  app.get('/api/players/:id', async (req, res) => {
+    try {
+      const id = decodeURIComponent(req.params.id)
+      const idError = getIdError(id)
+
+      if (idError) {
+        return res.status(400).json({ error: idError })
+      }
+
+      const player = await store.getPlayer(id)
 
       if (!player) {
         return res.status(404).json({ error: 'Player not found' })
@@ -65,33 +142,54 @@ export function createApp(store, options = {}) {
   app.post('/api/players', async (req, res) => {
     try {
       const name = req.body?.name
+      const pin = req.body?.pin
       const nameError = getNameError(name)
+      const pinError = getPinError(pin)
 
       if (nameError) {
         return res.status(400).json({ error: nameError })
       }
 
-      // if the player is already there, just send it back
-      const existingPlayer = await store.getPlayer(name)
-      if (existingPlayer) {
-        return res.json({ player: existingPlayer, created: false })
+      if (pinError) {
+        return res.status(400).json({ error: pinError })
       }
 
-      const player = await store.createPlayer(name)
+      const player = await store.createPlayer(name, pin)
       return res.status(201).json({ player, created: true })
     } catch (error) {
-      console.error('POST player error:', error)
-      return res.status(500).json({ error: 'Unable to create player right now.' })
+      return handleApiError(error, res, 'POST player error:')
     }
   })
 
-  app.put('/api/players/:name', async (req, res) => {
+  app.patch('/api/players/:id/name', async (req, res) => {
     try {
-      const name = decodeURIComponent(req.params.name)
-      const nameError = getNameError(name)
+      const id = decodeURIComponent(req.params.id)
+      const nextName = req.body?.name
+      const idError = getIdError(id)
+      const nameError = getNameError(nextName)
+
+      if (idError) {
+        return res.status(400).json({ error: idError })
+      }
 
       if (nameError) {
         return res.status(400).json({ error: nameError })
+      }
+
+      const player = await store.renamePlayer(id, nextName)
+      return res.json({ player })
+    } catch (error) {
+      return handleApiError(error, res, 'PATCH player name error:')
+    }
+  })
+
+  app.put('/api/players/:id', async (req, res) => {
+    try {
+      const id = decodeURIComponent(req.params.id)
+      const idError = getIdError(id)
+
+      if (idError) {
+        return res.status(400).json({ error: idError })
       }
 
       const wins = Number(req.body?.wins)
@@ -102,18 +200,17 @@ export function createApp(store, options = {}) {
         return res.status(400).json({ error: statsError })
       }
 
-      const player = await store.getPlayer(name)
+      const player = await store.getPlayer(id)
       if (!player) {
         return res.status(404).json({ error: 'Player not found' })
       }
 
-      const updatedPlayer = buildPlayer(name, wins, losses)
+      const updatedPlayer = buildPlayer(player.name, wins, losses, player.id)
       const savedPlayer = await store.savePlayer(updatedPlayer)
 
       return res.json({ player: savedPlayer })
     } catch (error) {
-      console.error('PUT player error:', error)
-      return res.status(500).json({ error: 'Unable to update player right now.' })
+      return handleApiError(error, res, 'PUT player error:')
     }
   })
 

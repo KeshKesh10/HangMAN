@@ -3,8 +3,15 @@ import PlayerStats from './PlayerStats'
 function StartScreen({
   onStart,
   onLogin,
+  onSignup,
+  onLogout,
+  onRename,
   onPlayerNameChange,
+  onPlayerPinChange,
+  onRenameNameChange,
   playerName,
+  playerPin,
+  renameName,
   player,
   isLoggedIn,
   isLoading,
@@ -28,11 +35,69 @@ function StartScreen({
           placeholder="Enter your name"
           disabled={isLoggedIn || isLoading}
         />
+
         {!isLoggedIn ? (
-          <button type="button" className="secondary-button" onClick={onLogin} disabled={isLoading}>
-            {isLoading ? 'Logging In...' : 'Log In'}
-          </button>
-        ) : null}
+          <>
+            <label htmlFor="player-pin" className="player-label">
+              PIN
+            </label>
+            <input
+              id="player-pin"
+              className="player-input"
+              value={playerPin}
+              onChange={(event) => onPlayerPinChange(event.target.value)}
+              placeholder="Create or enter PIN"
+              type="password"
+              disabled={isLoading}
+            />
+
+            <div className="auth-actions">
+              <button
+                type="button"
+                className="secondary-button"
+                onClick={onLogin}
+                disabled={isLoading}
+              >
+                {isLoading ? 'Logging In...' : 'Log In'}
+              </button>
+              <button
+                type="button"
+                className="secondary-button outline"
+                onClick={onSignup}
+                disabled={isLoading}
+              >
+                {isLoading ? 'Creating...' : 'Sign Up'}
+              </button>
+            </div>
+          </>
+        ) : (
+          <>
+            <label htmlFor="rename-name" className="player-label">
+              Change display name
+            </label>
+            <input
+              id="rename-name"
+              className="player-input"
+              value={renameName}
+              onChange={(event) => onRenameNameChange(event.target.value)}
+              placeholder="New display name"
+              disabled={isLoading}
+            />
+            <div className="auth-actions">
+              <button type="button" className="secondary-button" onClick={onRename} disabled={isLoading}>
+                Change Name
+              </button>
+              <button
+                type="button"
+                className="secondary-button outline"
+                onClick={onLogout}
+                disabled={isLoading}
+              >
+                Logout
+              </button>
+            </div>
+          </>
+        )}
       </div>
 
       <p className="helper-text">{statusMessage}</p>

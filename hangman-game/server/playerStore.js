@@ -4,7 +4,8 @@ import {
   DynamoDBClient,
   waitUntilTableExists,
 } from '@aws-sdk/client-dynamodb'
-import { DynamoDBDocumentClient, GetCommand, PutCommand } from '@aws-sdk/lib-dynamodb'
+import { DynamoDBDocumentClient, GetCommand, PutCommand, ScanCommand } from '@aws-sdk/lib-dynamodb'
+import { createHash, randomUUID } from 'node:crypto'
 
 const DEFAULT_REGION = process.env.AWS_REGION ?? 'us-east-1'
 const DEFAULT_TABLE_NAME = process.env.DYNAMO_TABLE_NAME ?? 'HangmanPlayers'
@@ -17,13 +18,45 @@ export function normalizePlayerKey(name) {
   return sanitizePlayerName(name).toLowerCase()
 }
 
-export function buildPlayer(name, wins = 0, losses = 0) {
+function sanitizePin(pin) {
+  return String(pin ?? '').trim()
+}
+
+function hashPin(pin) {
+  return createHash('sha256').update(pin).digest('hex')
+}
+
+function buildStoreError(message, status) {
+  const error = new Error(message)
+  error.status = status
+  return error
+}
+
+function toPublicPlayer(record) {
+  return buildPlayer(record.name, record.wins, record.losses, record.id)
+}
+
+function buildAccountRecord(name, pin, wins = 0, losses = 0, id = randomUUID()) {
+  const publicPlayer = buildPlayer(name, wins, losses, id)
+
+  return {
+    id: publicPlayer.id,
+    name: publicPlayer.name,
+    nameKey: normalizePlayerKey(publicPlayer.name),
+    pinHash: hashPin(pin),
+    wins: publicPlayer.wins,
+    losses: publicPlayer.losses,
+  }
+}
+
+export function buildPlayer(name, wins = 0, losses = 0, id = randomUUID()) {
   const cleanName = sanitizePlayerName(name)
   const safeWins = Math.max(0, Number(wins) || 0)
   const safeLosses = Math.max(0, Number(losses) || 0)
   const totalGames = safeWins + safeLosses
 
   return {
+    id,
     name: cleanName,
     wins: safeWins,
     losses: safeLosses,
@@ -33,31 +66,103 @@ export function buildPlayer(name, wins = 0, losses = 0) {
 }
 
 export function createMemoryPlayerStore(seedPlayers = []) {
-  const players = new Map()
+  const playersById = new Map()
+  const playerIdsByNameKey = new Map()
 
   for (const player of seedPlayers) {
-    const savedPlayer = buildPlayer(player.name, player.wins, player.losses)
-    players.set(normalizePlayerKey(savedPlayer.name), savedPlayer)
+    const pin = sanitizePin(player.pin ?? player.password ?? '0000')
+    const record = buildAccountRecord(player.name, pin, player.wins, player.losses, player.id)
+    playersById.set(record.id, record)
+    playerIdsByNameKey.set(record.nameKey, record.id)
   }
 
   return {
-    async getPlayer(name) {
-      const key = normalizePlayerKey(name)
-      return players.get(key) ?? null
+    async getPlayer(id) {
+      const record = playersById.get(String(id ?? ''))
+      return record ? toPublicPlayer(record) : null
     },
 
-    async createPlayer(name) {
-      const player = buildPlayer(name)
-      const key = normalizePlayerKey(player.name)
-      players.set(key, player)
-      return player
+    async createPlayer(name, pin) {
+      const cleanName = sanitizePlayerName(name)
+      const cleanPin = sanitizePin(pin)
+      const nameKey = normalizePlayerKey(cleanName)
+
+      if (playerIdsByNameKey.has(nameKey)) {
+        throw buildStoreError('That name is already taken. Log in instead.', 409)
+      }
+
+      const record = buildAccountRecord(cleanName, cleanPin)
+      playersById.set(record.id, record)
+      playerIdsByNameKey.set(record.nameKey, record.id)
+      return toPublicPlayer(record)
+    },
+
+    async authenticatePlayer(name, pin) {
+      const nameKey = normalizePlayerKey(name)
+      const id = playerIdsByNameKey.get(nameKey)
+
+      if (!id) {
+        throw buildStoreError('No account found for that name.', 404)
+      }
+
+      const record = playersById.get(id)
+
+      if (!record || record.pinHash !== hashPin(pin)) {
+        throw buildStoreError('Invalid name or PIN.', 401)
+      }
+
+      return toPublicPlayer(record)
+    },
+
+    async renamePlayer(id, nextName) {
+      const cleanId = String(id ?? '')
+      const record = playersById.get(cleanId)
+
+      if (!record) {
+        throw buildStoreError('Player not found', 404)
+      }
+
+      const cleanName = sanitizePlayerName(nextName)
+      const nextNameKey = normalizePlayerKey(cleanName)
+      const ownerId = playerIdsByNameKey.get(nextNameKey)
+
+      if (ownerId && ownerId !== cleanId) {
+        throw buildStoreError('That name is already taken. Choose another.', 409)
+      }
+
+      playerIdsByNameKey.delete(record.nameKey)
+
+      const updatedRecord = {
+        ...record,
+        name: cleanName,
+        nameKey: nextNameKey,
+      }
+
+      playersById.set(cleanId, updatedRecord)
+      playerIdsByNameKey.set(updatedRecord.nameKey, cleanId)
+
+      return toPublicPlayer(updatedRecord)
     },
 
     async savePlayer(player) {
-      const savedPlayer = buildPlayer(player.name, player.wins, player.losses)
-      const key = normalizePlayerKey(savedPlayer.name)
-      players.set(key, savedPlayer)
-      return savedPlayer
+      const cleanId = String(player?.id ?? '')
+      const existingRecord = playersById.get(cleanId)
+
+      if (!existingRecord) {
+        throw buildStoreError('Player not found', 404)
+      }
+
+      const savedPlayer = buildPlayer(player.name, player.wins, player.losses, player.id)
+      const updatedRecord = {
+        ...existingRecord,
+        name: savedPlayer.name,
+        nameKey: normalizePlayerKey(savedPlayer.name),
+        wins: savedPlayer.wins,
+        losses: savedPlayer.losses,
+      }
+
+      playersById.set(cleanId, updatedRecord)
+      return toPublicPlayer(updatedRecord)
     },
   }
 }
@@ -73,61 +178,178 @@ async function ensureTableExists(client, tableName) {
     await client.send(
       new CreateTableCommand({
         TableName: tableName,
-        AttributeDefinitions: [{ AttributeName: 'playerKey', AttributeType: 'S' }],
-        KeySchema: [{ AttributeName: 'playerKey', KeyType: 'HASH' }],
+        AttributeDefinitions: [{ AttributeName: 'playerId', AttributeType: 'S' }],
+        KeySchema: [{ AttributeName: 'playerId', KeyType: 'HASH' }],
         BillingMode: 'PAY_PER_REQUEST',
       }),
     )
 
-    await waitUntilTableExists({ client, maxWaitTime: 20 }, { TableName: tableName })
+    await waitUntilTableExists(
+      { client, minDelay: 1, maxDelay: 5, maxWaitTime: 30 },
+      { TableName: tableName },
+    )
   }
 }
 
 function createDynamoPlayerStore(docClient, tableName) {
+  async function getRawPlayerById(id) {
+    const result = await docClient.send(
+      new GetCommand({
+        TableName: tableName,
+        Key: { playerId: String(id ?? '') },
+      }),
+    )
+
+    if (!result.Item) {
+      return null
+    }
+
+    return {
+      id: result.Item.playerId,
+      name: result.Item.name,
+      nameKey: result.Item.nameKey,
+      pinHash: result.Item.pinHash,
+      wins: result.Item.wins,
+      losses: result.Item.losses,
+    }
+  }
+
+  async function getRawPlayerByNameKey(nameKey) {
+    const result = await docClient.send(
+      new ScanCommand({
+        TableName: tableName,
+        FilterExpression: '#nameKey = :nameKey',
+        ExpressionAttributeNames: {
+          '#nameKey': 'nameKey',
+        },
+        ExpressionAttributeValues: {
+          ':nameKey': nameKey,
+        },
+        Limit: 1,
+      }),
+    )
+
+    const item = result.Items?.[0]
+
+    if (!item) {
+      return null
+    }
+
+    return {
+      id: item.playerId,
+      name: item.name,
+      nameKey: item.nameKey,
+      pinHash: item.pinHash,
+      wins: item.wins,
+      losses: item.losses,
+    }
+  }
+
   return {
-    async getPlayer(name) {
-      const key = normalizePlayerKey(name)
-      const result = await docClient.send(
-        new GetCommand({
-          TableName: tableName,
-          Key: { playerKey: key },
-        }),
-      )
-
-      if (!result.Item) {
-        return null
-      }
-
-      return buildPlayer(result.Item.name, result.Item.wins, result.Item.losses)
+    async getPlayer(id) {
+      const rawPlayer = await getRawPlayerById(id)
+      return rawPlayer ? toPublicPlayer(rawPlayer) : null
     },
 
-    async createPlayer(name) {
-      const player = buildPlayer(name)
+    async createPlayer(name, pin) {
+      const cleanName = sanitizePlayerName(name)
+      const cleanPin = sanitizePin(pin)
+      const nameKey = normalizePlayerKey(cleanName)
+      const existing = await getRawPlayerByNameKey(nameKey)
+
+      if (existing) {
+        throw buildStoreError('That name is already taken. Log in instead.', 409)
+      }
+
+      const account = buildAccountRecord(cleanName, cleanPin)
 
       await docClient.send(
         new PutCommand({
           TableName: tableName,
           Item: {
-            playerKey: normalizePlayerKey(player.name),
-            name: player.name,
-            wins: player.wins,
-            losses: player.losses,
+            playerId: account.id,
+            name: account.name,
+            nameKey: account.nameKey,
+            pinHash: account.pinHash,
+            wins: account.wins,
+            losses: account.losses,
           },
         }),
       )
 
-      return player
+      return toPublicPlayer(account)
     },
 
-    async savePlayer(player) {
-      const savedPlayer = buildPlayer(player.name, player.wins, player.losses)
+    async authenticatePlayer(name, pin) {
+      const nameKey = normalizePlayerKey(name)
+      const rawPlayer = await getRawPlayerByNameKey(nameKey)
+
+      if (!rawPlayer) {
+        throw buildStoreError('No account found for that name.', 404)
+      }
+
+      if (rawPlayer.pinHash !== hashPin(pin)) {
+        throw buildStoreError('Invalid name or PIN.', 401)
+      }
+
+      return toPublicPlayer(rawPlayer)
+    },
+
+    async renamePlayer(id, nextName) {
+      const rawPlayer = await getRawPlayerById(id)
+
+      if (!rawPlayer) {
+        throw buildStoreError('Player not found', 404)
+      }
+
+      const cleanName = sanitizePlayerName(nextName)
+      const nextNameKey = normalizePlayerKey(cleanName)
+      const existing = await getRawPlayerByNameKey(nextNameKey)
+
+      if (existing && existing.id !== rawPlayer.id) {
+        throw buildStoreError('That name is already taken. Choose another.', 409)
+      }
+
+      const updated = {
+        ...rawPlayer,
+        name: cleanName,
+        nameKey: nextNameKey,
+      }
 
       await docClient.send(
         new PutCommand({
           TableName: tableName,
           Item: {
-            playerKey: normalizePlayerKey(savedPlayer.name),
+            playerId: updated.id,
+            name: updated.name,
+            nameKey: updated.nameKey,
+            pinHash: updated.pinHash,
+            wins: updated.wins,
+            losses: updated.losses,
+          },
+        }),
+      )
+
+      return toPublicPlayer(updated)
+    },
+
+    async savePlayer(player) {
+      const rawPlayer = await getRawPlayerById(player.id)
+
+      if (!rawPlayer) {
+        throw buildStoreError('Player not found', 404)
+      }
+
+      const savedPlayer = buildPlayer(rawPlayer.name, player.wins, player.losses, player.id)
+
+      await docClient.send(
+        new PutCommand({
+          TableName: tableName,
+          Item: {
+            playerId: savedPlayer.id,
             name: savedPlayer.name,
+            nameKey: rawPlayer.nameKey,
+            pinHash: rawPlayer.pinHash,
             wins: savedPlayer.wins,
             losses: savedPlayer.losses,
           },

@@ -1,178 +1,184 @@
-# **Hangman Game**
+# Hangman Game
 
-This project is a React-based Hangman game with a simple backend API for tracking **player names**, **wins**, **losses**, and **winning percentage**.
+React + Express Hangman game with account-based player tracking.
 
----
+## Features
 
-## **Features**
+- Sign up and log in with `name + PIN`
+- Duplicate names are blocked at signup
+- Logout and log back in during the same session
+- Change display name while logged in
+- Progress is saved by player account id
+- Wins, losses, and win percentage tracking
+- Docker support with DynamoDB Local
 
-- **Player login** using a name
-- Checks for an existing player with a **GET** request
-- Creates a new player with a **POST** request if they are not found
-- Updates player stats with a **PUT** request when the game ends
-- Shows the current player's:
-  - **Name**
-  - **Wins**
-  - **Losses**
-  - **Win percentage**
-- Uses **fetch** and **async/await** on the frontend
-- Includes **unit tests** for both the API and UI
-- Supports **DynamoDB Local** with Docker Compose
+## Prerequisites
 
----
+- Node.js 20+
+- npm
+- Docker Desktop (for Docker run path)
 
-## **Project Structure**
+## Quick Start (Local Dev)
 
-### **Frontend**
-- `src/App.jsx` - Main game logic and player state
-- `src/api/playerApi.js` - API requests using `fetch`
-- `src/components/StartScreen.jsx` - Login and start screen
-- `src/components/PlayerStats.jsx` - Shows player info and stats
-- `src/components/EndScreen.jsx` - Result screen after win/loss
+Run from the project root (`hangman-game`).
 
-### **Backend**
-- `server/app.js` - Express API routes
-- `server/playerStore.js` - Player data logic using memory or DynamoDB
-- `server/index.js` - Starts the server
+```bash
+npm install
+npm run dev
+```
 
----
+Open:
 
-## **API Endpoints**
+- `http://localhost:5173`
 
-| **Method** | **Endpoint** | **Purpose** |
+Notes:
+
+- Vite frontend runs on `5173`.
+- API server runs on `3001`.
+- Vite proxies `/api` to `http://localhost:3001`.
+- Local dev defaults to in-memory store unless Dynamo env vars are set.
+
+## Quick Start (Docker)
+
+Run from the project root (`hangman-game`).
+
+```bash
+docker compose up --build -d
+docker compose ps
+```
+
+Open:
+
+- `http://127.0.0.1:3001`
+
+Useful Docker commands:
+
+```bash
+docker compose logs -f app
+docker compose down
+```
+
+What starts:
+
+- `app` (Express server serving API + built frontend)
+- `dynamodb-local` on port `8000`
+
+## API Endpoints
+
+| Method | Endpoint | Purpose |
 | --- | --- | --- |
-| `GET` | `/api/health` | Check if the API is running |
-| `GET` | `/api/players/:name` | Find an existing player |
-| `POST` | `/api/players` | Create a new player |
-| `PUT` | `/api/players/:name` | Update wins and losses |
+| `GET` | `/api/health` | API health check |
+| `POST` | `/api/auth/signup` | Create account |
+| `POST` | `/api/auth/login` | Login |
+| `GET` | `/api/players/:id` | Get player profile |
+| `PATCH` | `/api/players/:id/name` | Change display name |
+| `PUT` | `/api/players/:id` | Update wins/losses |
 
----
+## Environment Variables
 
-## **How to Run Locally**
-
-1. **Install dependencies**
-   ```bash
-   npm install
-   ```
-
-2. **Start the frontend and backend**
-   ```bash
-   npm run dev
-   ```
-
-3. Open the app in your browser:
-   ```
-   http://localhost:5173
-   ```
-
-> The frontend sends `/api` requests to the backend running on `http://localhost:3001`.
-
----
-
-## **Run with Docker Compose**
-
-This project also supports **DynamoDB Local**.
-
-```bash
-docker compose up --build
-```
-
-Then open:
-```bash
-http://localhost:3001
-```
-
-This will start:
-- the Hangman app
-- the Express API
-- DynamoDB Local on port `8000`
-
----
-
-## **Environment Variables**
-
-You can copy `.env.example` to `.env` if needed.
-
-Example values:
+Main variables used by the server:
 
 ```env
 PORT=3001
 AWS_REGION=us-east-1
 DYNAMO_TABLE_NAME=HangmanPlayers
-DYNAMO_ENDPOINT=http://localhost:8000
+DYNAMO_ENDPOINT=http://dynamodb-local:8000
 AUTO_CREATE_TABLE=true
+USE_DYNAMO=true
 ```
 
----
-
-## **Testing**
-
-Run the tests with:
+## Test and Lint
 
 ```bash
 npm test
-```
-
-Run linting with:
-
-```bash
 npm run lint
 ```
 
-### **Test Coverage Includes**
-- API test for creating and fetching a player
-- API test for updating wins and losses
-- UI test for logging in an existing player
-- UI test for updating stats after a win
+## Troubleshooting
 
----
+### Page cannot be reached
 
-## **Postman API Testing Examples**
+1. Make sure containers are up:
 
-You can test the API in **Postman** before connecting it to the frontend.
-
-### **Find a player**
-```http
-GET http://localhost:3001/api/players/Alex
+```bash
+docker compose ps
 ```
 
-### **Create a player**
-```http
-POST http://localhost:3001/api/players
-Content-Type: application/json
+2. Check app logs:
 
-{
-  "name": "Alex"
-}
+```bash
+docker compose logs --tail=100 app
 ```
 
-### **Update a player**
-```http
-PUT http://localhost:3001/api/players/Alex
-Content-Type: application/json
+3. Check health endpoint:
 
-{
-  "wins": 3,
-  "losses": 1
-}
+- `http://127.0.0.1:3001/api/health`
+
+4. Use absolute project path in terminal before running compose:
+
+```powershell
+Set-Location "C:\Users\rakes\Downloads\HangMAN\hangman-game"
+docker compose up --build -d
 ```
 
----
+### Port 3001 already in use
 
-## **Game Rules**
+1. Stop conflicting process, or
+2. Change mapping in `docker-compose.yml` from `3001:3001` to `3002:3001`, then run:
 
-- The game chooses a random word
-- The player has **5 lives**
-- Each wrong guess removes a life
-- The player wins by guessing all letters in the word
-- The player loses if all lives are used
+```bash
+docker compose down
+docker compose up --build -d
+```
 
----
+Then open `http://127.0.0.1:3002`.
 
-## **Summary**
+## Re-Run Commands
 
-This update adds a full **player tracking system** to the Hangman game using:
-- **React state** on the frontend
-- **Express API routes** on the backend
-- **DynamoDB / DynamoDBDocumentClient** for storage
-- **Vitest** for unit testing
+Use these when you need to restart the app quickly.
+
+### Re-run Local Dev
+
+```bash
+# from hangman-game
+npm run dev
+```
+
+If a previous local process is still running and ports are stuck:
+
+```bash
+# stop old local servers with Ctrl+C first, then run again
+npm run dev
+```
+
+### Re-run Docker (normal)
+
+```bash
+# from hangman-game
+docker compose down
+docker compose up --build -d
+docker compose ps
+```
+
+### Re-run Docker (hard reset)
+
+Use this if containers are broken or stuck.
+
+```bash
+# from hangman-game
+docker compose down --remove-orphans
+docker compose up --build -d
+docker compose ps
+docker compose logs --tail=80 app
+```
+
+### Re-run Docker on a Different Port
+
+If 3001 is in use, update `docker-compose.yml` port mapping to `3002:3001`, then run:
+
+```bash
+docker compose down
+docker compose up --build -d
+```
+
+Open `http://127.0.0.1:3002`.

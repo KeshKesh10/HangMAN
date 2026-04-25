@@ -15,6 +15,8 @@ function createJsonResponse(data, status = 200) {
 
 describe('App player flow', () => {
   beforeEach(() => {
+    window.localStorage.clear()
+
     const randomValues = [0, 0.17, 0.23, 0.41]
     let randomIndex = 0
 
@@ -25,25 +27,25 @@ describe('App player flow', () => {
     })
 
     global.fetch = vi.fn(async (url, options = {}) => {
-      if (url === '/api/players/Alex' && (!options.method || options.method === 'GET')) {
+      if (url === '/api/auth/signup' && options.method === 'POST') {
+        const body = JSON.parse(options.body)
+
+        if (body.name === 'Alex') {
+          return createJsonResponse({
+            player: {
+              id: 'player-alex-1',
+              name: 'Alex',
+              wins: 0,
+              losses: 0,
+              gamesPlayed: 0,
+              winPercentage: 0,
+            },
+          }, 201)
+        }
+
         return createJsonResponse({
           player: {
-            name: 'Alex',
-            wins: 2,
-            losses: 1,
-            gamesPlayed: 3,
-            winPercentage: 67,
-          },
-        })
-      }
-
-      if (url === '/api/players/Maya' && (!options.method || options.method === 'GET')) {
-        return createJsonResponse({ error: 'Player not found' }, 404)
-      }
-
-      if (url === '/api/players' && options.method === 'POST') {
-        return createJsonResponse({
-          player: {
+            id: 'player-maya-1',
             name: 'Maya',
             wins: 0,
             losses: 0,
@@ -53,14 +55,47 @@ describe('App player flow', () => {
         }, 201)
       }
 
-      if (url === '/api/players/Maya' && options.method === 'PUT') {
+      if (url === '/api/auth/login' && options.method === 'POST') {
+        const body = JSON.parse(options.body)
+
+        if (body.name === 'Alex' && body.pin === '1234') {
+          return createJsonResponse({
+            player: {
+              id: 'player-alex-1',
+              name: 'Alex',
+              wins: 0,
+              losses: 0,
+              gamesPlayed: 0,
+              winPercentage: 0,
+            },
+          })
+        }
+
+        return createJsonResponse({ error: 'Invalid name or PIN.' }, 401)
+      }
+
+      if (url === '/api/players/player-maya-1' && options.method === 'PUT') {
         return createJsonResponse({
           player: {
+            id: 'player-maya-1',
             name: 'Maya',
             wins: 1,
             losses: 0,
             gamesPlayed: 1,
             winPercentage: 100,
+          },
+        })
+      }
+
+      if (url === '/api/players/player-alex-1/name' && options.method === 'PATCH') {
+        return createJsonResponse({
+          player: {
+            id: 'player-alex-1',
+            name: 'Alex Prime',
+            wins: 0,
+            losses: 0,
+            gamesPlayed: 0,
+            winPercentage: 0,
           },
         })
       }
@@ -74,16 +109,29 @@ describe('App player flow', () => {
     vi.restoreAllMocks()
   })
 
-  it('logs in an existing player and shows their stats on the home screen', async () => {
+  it('supports signup, rename, logout, and login in the same session', async () => {
     const user = userEvent.setup()
     render(<App />)
 
     await user.type(screen.getByLabelText(/player name/i), 'Alex')
+    await user.type(screen.getByLabelText(/^pin$/i), '1234')
+    await user.click(screen.getByRole('button', { name: /sign up/i }))
+
+    expect(await screen.findByText(/welcome, alex! account created\./i)).toBeInTheDocument()
+    await user.clear(screen.getByLabelText(/change display name/i))
+    await user.type(screen.getByLabelText(/change display name/i), 'Alex Prime')
+    await user.click(screen.getByRole('button', { name: /change name/i }))
+
+    expect(await screen.findByText(/name updated\. you are now alex prime\./i)).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: /^logout$/i }))
+
+    await user.type(screen.getByLabelText(/player name/i), 'Alex')
+    await user.type(screen.getByLabelText(/^pin$/i), '1234')
     await user.click(screen.getByRole('button', { name: /log in/i }))
 
     expect(await screen.findByText(/welcome back, alex!/i)).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /log in/i })).not.toBeInTheDocument()
-    expect(screen.getByText(/win percentage:/i).parentElement).toHaveTextContent(/67\s*%/)
+    expect(screen.getByText(/win percentage:/i).parentElement).toHaveTextContent(/0\s*%/)
   })
 
   it('updates stats locally after a win and sends a put request', async () => {
@@ -91,8 +139,9 @@ describe('App player flow', () => {
     render(<App />)
 
     await user.type(screen.getByLabelText(/player name/i), 'Maya')
-    await user.click(screen.getByRole('button', { name: /log in/i }))
-    await screen.findByText(/welcome, maya!/i)
+    await user.type(screen.getByLabelText(/^pin$/i), '2468')
+    await user.click(screen.getByRole('button', { name: /sign up/i }))
+    await screen.findByText(/welcome, maya! account created\./i)
 
     await user.click(screen.getByRole('button', { name: /start game/i }))
 
@@ -106,7 +155,7 @@ describe('App player flow', () => {
 
     await waitFor(() => {
       expect(fetch).toHaveBeenCalledWith(
-        '/api/players/Maya',
+        '/api/players/player-maya-1',
         expect.objectContaining({
           method: 'PUT',
         }),

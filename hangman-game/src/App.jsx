@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import './App.css'
 import WordDisplay from './components/WordDisplay'
 import Keyboard from './components/Keyboard'
@@ -6,9 +6,10 @@ import ChosenLetters from './components/ChosenLetters'
 import StartScreen from './components/StartScreen'
 import EndScreen from './components/EndScreen'
 import PlayerStats from './components/PlayerStats'
-import { createPlayer, getPlayer, updatePlayerStats } from './api/playerApi'
+import { getPlayer, logIn, renamePlayer, signUp, updatePlayerStats } from './api/playerApi'
 
 const MAX_WRONG_GUESSES = 5
+const PLAYER_SESSION_KEY = 'hangmanPlayerId'
 const WORDS = [
   'REACT',
   'COMPONENT',
@@ -42,6 +43,8 @@ function App() {
   const [wrongGuesses, setWrongGuesses] = useState(0)
   const [gameStatus, setGameStatus] = useState('playing')
   const [playerName, setPlayerName] = useState('')
+  const [playerPin, setPlayerPin] = useState('')
+  const [renameName, setRenameName] = useState('')
   const [currentPlayer, setCurrentPlayer] = useState(null)
   const [isLoggedIn, setIsLoggedIn] = useState(false)
   const [isLoadingPlayer, setIsLoadingPlayer] = useState(false)
@@ -52,9 +55,36 @@ function App() {
 
   const hangmanImage = useMemo(() => `/hangman/hangman-${wrongGuesses}.svg`, [wrongGuesses])
 
+  useEffect(() => {
+    const restoreSession = async () => {
+      const storedPlayerId = window.localStorage.getItem(PLAYER_SESSION_KEY)
+
+      if (!storedPlayerId) {
+        return
+      }
+
+      setIsLoadingPlayer(true)
+
+      try {
+        const player = await getPlayer(storedPlayerId)
+        setCurrentPlayer(player)
+        setPlayerName(player.name)
+        setRenameName(player.name)
+        setPlayerMessage(`Welcome back, ${player.name}!`)
+        setIsLoggedIn(true)
+      } catch {
+        window.localStorage.removeItem(PLAYER_SESSION_KEY)
+      } finally {
+        setIsLoadingPlayer(false)
+      }
+    }
+
+    void restoreSession()
+  }, [])
+
   const savePlayerStats = async (playerData) => {
     try {
-      const savedPlayer = await updatePlayerStats(playerData.name, playerData)
+      const savedPlayer = await updatePlayerStats(playerData.id, playerData)
       setCurrentPlayer(savedPlayer)
     } catch (error) {
       setPlayerError(error.message || 'Unable to save player stats right now.')
@@ -118,9 +148,15 @@ function App() {
 
   const handleLogin = async () => {
     const name = playerName.trim()
+    const pin = playerPin.trim()
 
     if (!name) {
       setPlayerError('Please enter your name before logging in.')
+      return
+    }
+
+    if (!pin) {
+      setPlayerError('Please enter your PIN before logging in.')
       return
     }
 
@@ -128,29 +164,94 @@ function App() {
     setPlayerError('')
 
     try {
-      let player = null
+      const player = await logIn(name, pin)
+      window.localStorage.setItem(PLAYER_SESSION_KEY, player.id)
 
-      // try to find the player first, if not then make a new one
-      try {
-        player = await getPlayer(name)
-        setPlayerMessage(`Welcome back, ${player.name}!`)
-      } catch (error) {
-        if (error.status === 404) {
-          player = await createPlayer(name)
-          setPlayerMessage(`Welcome, ${player.name}!`)
-        } else {
-          throw error
-        }
-      }
+      setPlayerMessage(`Welcome back, ${player.name}!`)
 
       setCurrentPlayer(player)
       setPlayerName(player.name)
+      setRenameName(player.name)
       setIsLoggedIn(true)
     } catch (error) {
       setPlayerError(error.message || 'Unable to connect to the player service.')
     } finally {
       setIsLoadingPlayer(false)
     }
+  }
+
+  const handleSignup = async () => {
+    const name = playerName.trim()
+    const pin = playerPin.trim()
+
+    if (!name) {
+      setPlayerError('Please enter your name before signing up.')
+      return
+    }
+
+    if (!pin) {
+      setPlayerError('Please enter your PIN before signing up.')
+      return
+    }
+
+    setIsLoadingPlayer(true)
+    setPlayerError('')
+
+    try {
+      const player = await signUp(name, pin)
+      window.localStorage.setItem(PLAYER_SESSION_KEY, player.id)
+
+      setCurrentPlayer(player)
+      setPlayerName(player.name)
+      setRenameName(player.name)
+      setPlayerMessage(`Welcome, ${player.name}! Account created.`)
+      setIsLoggedIn(true)
+    } catch (error) {
+      setPlayerError(error.message || 'Unable to create account right now.')
+    } finally {
+      setIsLoadingPlayer(false)
+    }
+  }
+
+  const handleRename = async () => {
+    const name = renameName.trim()
+
+    if (!currentPlayer) {
+      setPlayerError('You must be logged in to change your name.')
+      return
+    }
+
+    if (!name) {
+      setPlayerError('Please enter a new name.')
+      return
+    }
+
+    setIsLoadingPlayer(true)
+    setPlayerError('')
+
+    try {
+      const player = await renamePlayer(currentPlayer.id, name)
+      setCurrentPlayer(player)
+      setPlayerName(player.name)
+      setRenameName(player.name)
+      setPlayerMessage(`Name updated. You are now ${player.name}.`)
+    } catch (error) {
+      setPlayerError(error.message || 'Unable to change name right now.')
+    } finally {
+      setIsLoadingPlayer(false)
+    }
+  }
+
+  const handleLogout = () => {
+    window.localStorage.removeItem(PLAYER_SESSION_KEY)
+    setCurrentPlayer(null)
+    setPlayerName('')
+    setPlayerPin('')
+    setRenameName('')
+    setIsLoggedIn(false)
+    setPlayerError('')
+    setPlayerMessage('Log in or sign up to track your wins, losses, and win percentage.')
+    setScreen('start')
   }
 
   const startNewGame = (nextScreen = 'game') => {
@@ -168,8 +269,15 @@ function App() {
         <StartScreen
           onStart={() => startNewGame('game')}
           onLogin={handleLogin}
+          onSignup={handleSignup}
+          onLogout={handleLogout}
+          onRename={handleRename}
           onPlayerNameChange={setPlayerName}
+          onPlayerPinChange={setPlayerPin}
+          onRenameNameChange={setRenameName}
           playerName={playerName}
+          playerPin={playerPin}
+          renameName={renameName}
           player={currentPlayer}
           isLoggedIn={isLoggedIn}
           isLoading={isLoadingPlayer}
@@ -189,6 +297,7 @@ function App() {
           player={currentPlayer}
           errorMessage={playerError}
           onPlayAgain={() => startNewGame('game')}
+          onLogout={handleLogout}
         />
       </main>
     )
@@ -200,6 +309,9 @@ function App() {
       <p className="helper-text">{playerMessage}</p>
       {playerError ? <p className="error-text">{playerError}</p> : null}
       <PlayerStats player={currentPlayer} title="Current player" />
+      <button onClick={handleLogout} className="secondary-button outline" type="button">
+        Logout
+      </button>
 
       <div className="game-layout">
         <div>
@@ -226,7 +338,7 @@ function App() {
         <ChosenLetters guessedLetters={guessedLetters} />
       </div>
 
-      <button onClick={() => startNewGame('game')} className="new-game-button">
+      <button onClick={() => startNewGame('game')} className="new-game-button" type="button">
         New Game
       </button>
     </main>

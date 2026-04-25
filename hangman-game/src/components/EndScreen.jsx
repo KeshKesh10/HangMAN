@@ -1,6 +1,6 @@
 import PlayerStats from './PlayerStats'
 
-function EndScreen({ status, word, onPlayAgain, player, errorMessage }) {
+function EndScreen({ status, word, onPlayAgain, onLogout, player, errorMessage }) {
   const isWinner = status === 'won'
 
   return (
@@ -18,6 +18,11 @@ function EndScreen({ status, word, onPlayAgain, player, errorMessage }) {
       <button className="new-game-button" onClick={onPlayAgain}>
         Play Again
       </button>
+      {onLogout ? (
+        <button className="secondary-button outline" onClick={onLogout} type="button">
+          Logout
+        </button>
+      ) : null}
     </section>
   )
 }
